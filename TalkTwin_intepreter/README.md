@@ -10,8 +10,8 @@
 - 提示詞由語言配對**自動產生**：翻譯方向、口音規則、場域稱謂一次到位
 - OpenAI Realtime API WebRTC 低延遲語音，逐句雙向
 - 詞彙表／專有名詞對照，確保校名、單位、職稱譯法一致
-- 原文字幕與譯文同時顯示
-- 打字也能翻譯（Responses API + OpenAI Speech 朗讀）
+- 原文字幕使用 `gpt-live-transcribe`，與譯文同時顯示
+- 打字也能翻譯（Responses API 產生譯文，`gpt-realtime-2.1-mini` 透過 Realtime API 朗讀）
 - 可調語氣、斷句節奏與譯文風格
 - 桌面設定頁可分開選擇麥克風與喇叭，並提供輸入音量與輸出測試
 - 上傳任意圖片生成專屬配色的 WebGL 能量體；角色庫存在瀏覽器內

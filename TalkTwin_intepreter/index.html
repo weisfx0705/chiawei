@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; media-src 'self' blob: data:; connect-src 'self' https://api.openai.com; form-action 'none'; base-uri 'none'; object-src 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; media-src 'self' blob: data:; connect-src 'self' https://api.openai.com wss://api.openai.com; form-action 'none'; base-uri 'none'; object-src 'none'" />
   <meta name="color-scheme" content="light" />
   <meta name="theme-color" content="#f7f2ec" />
   <title>TalkTwin 即席口譯 — 雙向即時翻譯</title>
@@ -403,27 +403,24 @@
 
         <label class="settings-field">
           <span>一般文字朗讀模型</span>
-          <input id="ttsModelInput" type="text" value="gpt-4o-mini-tts" autocomplete="off" spellcheck="false" />
+          <input id="ttsModelInput" type="text" value="gpt-realtime-2.1-mini" autocomplete="off" spellcheck="false" />
         </label>
 
         <label class="settings-field">
           <span>一般文字朗讀聲音</span>
           <select id="ttsVoiceSelect" disabled aria-describedby="ttsVoiceHelp">
             <option value="cedar">👨 Cedar · 與 Realtime 相同（預設）</option>
-            <option value="onyx">👨 Onyx · 台灣華語提示</option>
             <option value="marin">👩 Marin · 台灣華語提示</option>
             <option value="alloy">👨 Alloy</option>
             <option value="ash">👨 Ash</option>
             <option value="ballad">👨 Ballad</option>
             <option value="coral">👩 Coral</option>
             <option value="echo">👨 Echo</option>
-            <option value="fable">👨 Fable</option>
-            <option value="nova">👩 Nova</option>
             <option value="sage">👩 Sage</option>
             <option value="shimmer">👩 Shimmer</option>
             <option value="verse">👨 Verse</option>
           </select>
-          <small id="ttsVoiceHelp">自動跟隨 Realtime 聲音；一般文字回答會透過 OpenAI Speech API 產生。</small>
+          <small id="ttsVoiceHelp">自動跟隨 Realtime 聲音；文字回覆透過 Realtime API 朗讀。</small>
         </label>
       </div>
 
@@ -621,8 +618,8 @@
   <audio id="ttsAudio" playsinline hidden></audio>
   <audio id="testAudio" playsinline hidden></audio>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="static-api.js?v=1.0.3" defer></script>
+  <script src="static-api.js?v=1.1.0" defer></script>
   <script src="orb.js?v=1.0.1" defer></script>
-  <script src="app.js?v=1.0.4" defer></script>
+  <script src="app.js?v=1.1.0" defer></script>
 </body>
 </html>

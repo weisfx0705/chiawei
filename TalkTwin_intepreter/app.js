@@ -43,15 +43,14 @@ const LAYOUT_MODES = ['default', 'focus', 'cinema'];
 const RESTORABLE_LAYOUT_MODES = ['default', 'focus'];
 
 const OPENAI_TTS_VOICES = [
-  'alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova',
-  'onyx', 'sage', 'shimmer', 'verse', 'marin', 'cedar'
+  'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar'
 ];
 
 // OpenAI 的文件只描述音色（warm、bright…），沒有標示性別。
 // 這裡依一般聽感標註，純粹方便挑選，不是官方定義。
 const VOICE_GENDER = {
   alloy: '👨', ash: '👨', ballad: '👨', coral: '👩', echo: '👨',
-  fable: '👨', nova: '👩', onyx: '👨', sage: '👩', shimmer: '👩',
+  sage: '👩', shimmer: '👩',
   verse: '👨', marin: '👩', cedar: '👨'
 };
 
@@ -1010,7 +1009,7 @@ async function loadSettings() {
       model: 'gpt-5.4-mini',
       realtime_model: 'gpt-realtime-2.1',
       realtime_voice: 'cedar',
-      tts_model: 'gpt-4o-mini-tts',
+      tts_model: 'gpt-realtime-2.1-mini',
       tts_voice: 'cedar',
       api_key_source: 'none'
     };
@@ -1044,7 +1043,7 @@ function updateSettingsForm() {
   el.chatModelInput.value = settings.model || 'gpt-5.4-mini';
   el.realtimeModelInput.value = settings.realtime_model || 'gpt-realtime-2.1';
   syncRealtimeVoiceControls(settings.realtime_voice || 'cedar');
-  el.ttsModelInput.value = settings.tts_model || 'gpt-4o-mini-tts';
+  el.ttsModelInput.value = settings.tts_model || 'gpt-realtime-2.1-mini';
   syncTTSVoiceWithRealtime();
   const sharedVoice = el.ttsVoiceSelect.value || 'cedar';
   safeLocalStorageSet(STORAGE_KEYS.voice, sharedVoice);
@@ -2474,9 +2473,11 @@ async function speakText(rawText) {
       showToast('OpenAI TTS 音訊無法播放。');
     };
     await applySpeakerRoute({ quiet: true });
-    await startTTSAudioAnalysis();
+    if (session !== state.speechSession) return;
+    await startTTSAudioAnalysis(session);
+    if (session !== state.speechSession) return;
     await el.ttsAudio.play();
-    setCaption('SPEAKING', rawText);
+    if (session === state.speechSession) setCaption('SPEAKING', rawText);
   } catch (error) {
     if (session !== state.speechSession) return;
     console.error('OpenAI TTS error:', error);
@@ -2491,7 +2492,7 @@ function finishSpeaking(session) {
   stopMouthAnimation();
   el.stopVoiceButton.disabled = true;
   el.repeatButton.disabled = isRealtimeEngaged() || !state.lastReply;
-  el.captionLabel.textContent = 'READY';
+  setCaption('READY', state.lastReply);
 }
 
 function stopSpeaking() {
@@ -2504,12 +2505,13 @@ function stopSpeaking() {
   stopMouthAnimation();
   el.stopVoiceButton.disabled = true;
   el.repeatButton.disabled = isRealtimeEngaged() || !state.lastReply;
-  if (el.captionLabel.textContent === 'SPEAKING') el.captionLabel.textContent = 'READY';
+  if (['SPEAKING', 'VOICE'].includes(el.captionLabel.textContent)) setCaption('READY', state.lastReply);
 }
 
 function stopTTSPlayback() {
   state.tts.requestController?.abort();
   state.tts.requestController = null;
+  el.ttsAudio.onended = el.ttsAudio.onerror = null;
   el.ttsAudio.pause();
   el.ttsAudio.removeAttribute('src');
   el.ttsAudio.load();
@@ -2521,7 +2523,7 @@ function stopTTSPlayback() {
   setMouthShape(0);
 }
 
-async function startTTSAudioAnalysis() {
+async function startTTSAudioAnalysis(session) {
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
   if (!AudioContextClass) {
     startMouthAnimation();
@@ -2549,6 +2551,7 @@ async function startTTSAudioAnalysis() {
     await state.tts.audioContext.setSinkId(state.speaker.activeId || '').catch(() => {});
   }
   await state.tts.audioContext.resume().catch(() => {});
+  if (session !== state.speechSession) return;
   const analyser = state.tts.analyser;
   const timeData = new Uint8Array(analyser.fftSize);
   const freqData = new Uint8Array(analyser.frequencyBinCount);
@@ -3180,19 +3183,23 @@ function trackRealtimeSource(itemId) {
   state.history.push(historyEntry);
   realtime.sourceItems.set(itemId, {
     paragraph: message.querySelector('.message-body p'),
-    historyEntry
+    historyEntry,
+    partial: ''
   });
 }
 
-function updateRealtimeSource(itemId, transcript) {
+function updateRealtimeSource(itemId, transcript, final = true) {
   const realtime = state.realtime;
   const item = realtime.sourceItems.get(itemId);
   if (!item) return;
-  const text = String(transcript || '').trim();
-  item.paragraph.textContent = text || '原文字幕未取得';
-  item.historyEntry.content = text;
-  if (text && itemId === realtime.latestSourceId) setSourceCaption(text);
-  realtime.sourceItems.delete(itemId);
+  if (!final) item.partial += transcript || '';
+  const text = (final ? String(transcript || '') : item.partial).trim();
+  item.paragraph.textContent = text || (final ? '原文字幕未取得' : '等待原文字幕…');
+  if (itemId === realtime.latestSourceId) setSourceCaption(text);
+  if (final) {
+    item.historyEntry.content = text;
+    realtime.sourceItems.delete(itemId);
+  }
 }
 
 function handleRealtimeEvent(messageEvent) {
@@ -3238,6 +3245,10 @@ function handleRealtimeEvent(messageEvent) {
     trackRealtimeSource(event.item_id);
     // Server VAD has already committed the audio. Request a single translation.
     if (manualTurns) requestRealtimeResponse();
+    return;
+  }
+  if (type === 'conversation.item.input_audio_transcription.delta') {
+    updateRealtimeSource(event.item_id, event.delta, false);
     return;
   }
   if (type === 'conversation.item.input_audio_transcription.completed') {
@@ -3483,9 +3494,6 @@ async function fetchWithTimeout(url, options = {}, timeout = 10000) {
   // Static build: there is no local server, so the /api/* routes are answered
   // in the browser. Everything downstream still sees a real Response.
   const target = String(url);
-  if (window.TalkTwinStaticAPI && (target.startsWith('/api/') || target === '/health')) {
-    return window.TalkTwinStaticAPI.handle(target, options);
-  }
   const controller = new AbortController();
   const externalSignal = options.signal;
   const abortFromExternal = () => controller.abort();
@@ -3493,9 +3501,12 @@ async function fetchWithTimeout(url, options = {}, timeout = 10000) {
   else externalSignal?.addEventListener('abort', abortFromExternal, { once: true });
   const timer = window.setTimeout(() => controller.abort(), timeout);
   try {
+    if (window.TalkTwinStaticAPI && (target.startsWith('/api/') || target === '/health')) {
+      return await window.TalkTwinStaticAPI.handle(target, { ...options, signal: controller.signal });
+    }
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (error) {
-    if (error.name === 'AbortError') throw new Error('連線逾時');
+    if (error.name === 'AbortError' && !externalSignal?.aborted) throw new Error('連線逾時');
     throw error;
   } finally {
     clearTimeout(timer);
