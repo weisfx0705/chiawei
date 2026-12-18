@@ -70,7 +70,8 @@ const step=8,duration=334,lastSegment=Math.ceil(duration/step)-1;
 const cache=new Map(),pending=new Map(),sources=new Map();
 let anchor=null,waiting=false,intent=false,epoch=0,seeking=false,videoReady=false;
 async function fetchAudio(file){
- const response=await fetch('./media/'+file+'?mix=05');
+ const version=/^(19|20)-/.test(file)?'06':'05';
+ const response=await fetch('./media/'+file+'?mix='+version);
  if(!response.ok)throw Error('Missing segment: '+file);
  return context.decodeAudioData(await response.arrayBuffer());
 }
