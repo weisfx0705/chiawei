@@ -1,0 +1,23 @@
+:root{color-scheme:dark;--gold:#ffd68b;--paper:#fff5e3;font:16px "Avenir Next","PingFang TC","Noto Sans TC",system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#060405;color:var(--paper);user-select:none}main,#poster,#view{position:fixed;inset:0;width:100%;height:100%}button,select{font:inherit;color:inherit;appearance:none;border:none;background:transparent;cursor:pointer;padding:7px 11px;border-radius:7px}button:hover,select:hover{background:#ffffff18;color:var(--gold)}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--gold);outline-offset:3px}svg{display:block;width:23px;height:23px;fill:currentColor}
+[hidden]{display:none!important}.sr-only,#movie{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);pointer-events:none}#view{cursor:grab;touch-action:none}#view:active{cursor:grabbing}
+#poster{background:linear-gradient(180deg,#08030aad,transparent 21%,transparent 54%,#0b04068a 78%,#090509ed),url(./media/poster.jpg) center 42%/cover no-repeat;display:flex;justify-content:center;align-items:center;cursor:pointer}
+.brand,header{position:absolute;top:max(20px,env(safe-area-inset-top));left:max(3vw,env(safe-area-inset-left));right:max(3vw,env(safe-area-inset-right));display:flex;align-items:center;gap:16px;color:white;font-weight:500;letter-spacing:.08em;text-shadow:0 1px 9px #000}
+.brand span,header span:first-child{letter-spacing:.21em;font-size:15px;font-weight:750;color:var(--gold)}
+.ticket{position:absolute;top:min(72%,calc(100% - 135px));text-align:center}
+#start{display:flex;gap:12px;align-items:center;padding:16px 27px;background:var(--gold);color:#2a150b;font-size:18px;font-weight:650;letter-spacing:.07em;box-shadow:0 8px 45px #14040564;border-radius:50px;transition:transform .25s,background .25s}
+#start:hover{transform:translateY(-2px);background:#ffe8bb}
+#start small{font-size:14px;letter-spacing:.04em;font-weight:600;border-left:1px solid #79431775;padding-left:15px}
+.ticket p{display:flex;align-items:center;justify-content:center;gap:8px;letter-spacing:.08em;font-size:14px;text-shadow:0 1px 5px #180a05}.ticket p svg{width:18px}
+#transport{position:fixed;inset:0;pointer-events:none;transition:opacity .35s ease;background:linear-gradient(#0009,transparent 15%,transparent 78%,#000c)}#transport button,#transport select,#transport input{pointer-events:auto}
+#pos{margin-left:auto;font-size:14px;letter-spacing:.05em;font-variant-numeric:tabular-nums}#home{border:1px solid #fff6;background:#08050880;font-size:14px}
+footer{position:absolute;left:max(3vw,env(safe-area-inset-left));right:max(3vw,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom))}#row{display:flex;align-items:center;gap:10px}
+.grow{flex:1}.icon{padding:8px}#stamp{font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#chapter{font-size:15px;width:83px;cursor:pointer;text-align:center}#chapter option{background:#1e1719;color:#fff}
+#scrub{margin:0;height:24px;width:100%;appearance:none;cursor:pointer;background:linear-gradient(to right,var(--gold) var(--time,0%),#ffffff63 var(--time,0%)) center / 100% 4px no-repeat}#scrub::-webkit-slider-thumb{appearance:none;background:var(--gold);height:14px;width:14px;border-radius:50%}
+#scrub::-moz-range-thumb{border:0;background:var(--gold);height:14px;width:14px;border-radius:50%}
+.idle #transport{opacity:0}.idle #transport *{pointer-events:none!important}.idle #view{cursor:none}
+#busy,#err{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);max-width:86vw;padding:12px 20px;background:#110a08dc;border-radius:10px;color:#fff;text-align:center}#err{top:15%;width:max-content}
+@media(max-aspect-ratio:1/1){#poster{background-image:linear-gradient(#07040977,transparent 30%,transparent 52%,#090309b5 83%,#080509ef),url(./media/portrait.jpg);background-size:100% auto;background-position:50% 44%}.brand,header{left:5vw;right:5vw;gap:9px}.ticket{top:70%}#row{gap:3px}#chapter{width:75px;padding:6px 2px}}
+@media(max-height:510px){.ticket{top:auto;bottom:3vh}#start{padding:10px 20px;font-size:16px}.ticket p{font-size:12px;margin:7px}header,.brand{top:9px}footer{bottom:4px}#pos{font-size:12px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
