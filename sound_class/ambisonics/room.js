@@ -70,7 +70,7 @@ const step=8,duration=334,lastSegment=Math.ceil(duration/step)-1;
 const cache=new Map(),pending=new Map(),sources=new Map();
 let anchor=null,waiting=false,intent=false,epoch=0,seeking=false,videoReady=false;
 async function fetchAudio(file){
- const response=await fetch('./media/'+file+'?mix=04b');
+ const response=await fetch('./media/'+file+'?mix=05');
  if(!response.ok)throw Error('Missing segment: '+file);
  return context.decodeAudioData(await response.arrayBuffer());
 }
@@ -195,33 +195,30 @@ function maintain(){
   segment(cache.has(k)?k+1:k).then(()=>{if(epoch===ticket&&intent)startAt(resume)}).catch(()=>{if(epoch===ticket)fail()})
  }
 }
-// A single reminder, keyed to the first view of the seats. No chapter prompts.
+// The hint belongs to a point in the theater between the screen and front seat.
+// Project it with the exact camera pose used by the panorama; drag events pass through.
 const gesture=$('gesture'), icons=gesture.querySelectorAll('svg');
 const still=matchMedia('(prefers-reduced-motion: reduce)');
-let explored=false;
-function dismissGesture(){
- explored=true;gesture.hidden=true
-}
 function cueGesture(t){
- const dt=t-22.6,period=3.1;
- if(dt>=4*period)explored=true;
- if(explored||dt<0||session||waiting||video.seeking||seeking||!intent||Math.abs(yaw)+Math.abs(pitch)>1){
-  gesture.hidden=true;return
- }
- // Project a point 23 degrees below the forward horizon onto the canvas.
- const r=canvas.width/canvas.height,h=verticalLens(r);
- const seat=Math.min(.865,.5+Math.tan(23*deg)/(2*h));
- const transportClear=document.body.classList.contains('idle')||innerHeight*(1-seat)>146;
- gesture.hidden=!transportClear;
- if(gesture.hidden)return;
- gesture.style.setProperty('--seat-y',seat*100+'%');
- const count=Math.floor(dt/period),phase=dt/period-count;
- const alpha=.58*Math.min(1,phase/.18,(1-phase)/.22);
- const index=count%2;
- const shift=still.matches?0:Math.min(37,innerWidth*.055)*Math.sin(2*pi*(phase-.25))*(index?-1:1);
- icons[1-index].style.opacity=0;
- icons[index].style.opacity=alpha;
- icons[index].style.transform='translateX('+shift+'px)'
+ if(t<20.45||t>=277.5||session){gesture.hidden=true;return}
+ const az=yaw*deg, up=pitch*deg, height=-11.5*deg;
+ const f=Math.cos(height)*Math.cos(az), z=Math.sin(height);
+ const depth=f*Math.cos(up)+z*Math.sin(up);
+ if(depth<=0){gesture.hidden=true;return}
+ const r=canvas.width/canvas.height,lens=verticalLens(r);
+ const x=.5-Math.sin(az)*Math.cos(height)/(2*r*lens*depth);
+ const y=.5+(f*Math.sin(up)-z*Math.cos(up))/(2*lens*depth);
+ if(x<-.12||x>1.12||y<-.08||y>1.08){gesture.hidden=true;return}
+ gesture.hidden=false;
+ gesture.style.left=(x*100)+'%';gesture.style.top=(y*100)+'%';
+ const phase=(t-20.45)/3.5, stepIndex=Math.floor(phase)%2, u=phase%1;
+ const opacity=.55*Math.min(1,(t-20.45)/1.15);
+ const v=Math.max(0,Math.min(1,(u-.88)/.12));
+ const fading=v*v*(3-2*v);
+ const dx=still.matches?0:Math.min(innerWidth*.045,27)*Math.sin(phase*pi*2);
+ gesture.style.transform='translate(-50%, -50%) translateX('+dx+'px)';
+ icons[stepIndex].style.opacity=opacity*(1-fading);
+ icons[1-stepIndex].style.opacity=opacity*fading;
 }
 function verticalLens(r){return Math.max(.55,Math.min(.86,1.06/r),.8/r)}
 function animate(){
@@ -229,7 +226,7 @@ function animate(){
  if(!started)return;
  const t=video.currentTime;
  maintain();
- if(!explored)cueGesture(t);
+ cueGesture(t);
  if(!seeking){
   $('stamp').textContent=clock(t)+' / 5:34';
   $('scrub').value=t;$('scrub').style.setProperty('--time',100*t/duration+'%');
@@ -277,14 +274,12 @@ canvas.onpointerup=e=>{
 canvas.onpointercancel=()=>move=null;
 canvas.onpointermove=e=>{
  if(!move)return;
- if(!explored&&Math.hypot(e.clientX-move[0],e.clientY-move[1])>=4)dismissGesture();
  const rate=105/Math.min(innerWidth,innerHeight*1.55);
  yaw=move[2]+(move[0]-e.clientX)*rate;pitch=bound(move[3]+(e.clientY-move[1])*rate);
 };
 addEventListener('keydown',e=>{
  if(!started||['SELECT','INPUT'].includes(e.target.tagName))return;
  if(e.code==='Space'){e.preventDefault();play()}
- if(e.code.startsWith('Arrow'))dismissGesture();
  if(e.code==='ArrowRight')yaw+=10;if(e.code==='ArrowLeft')yaw-=10;
  if(e.code==='ArrowUp')pitch=bound(pitch+10);if(e.code==='ArrowDown')pitch=bound(pitch-10);
  if(e.key==='0')$('home').click();wake()
@@ -299,7 +294,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&!session&&
 if(navigator.xr)navigator.xr.isSessionSupported('immersive-vr').then(ok=>$('vr').hidden=!ok).catch(()=>{});
 $('vr').onclick=async()=>{
  try{
-  session=await navigator.xr.requestSession('immersive-vr');dismissGesture();
+  session=await navigator.xr.requestSession('immersive-vr');gesture.hidden=true;
   session.addEventListener('end',()=>{session=null;gl.bindFramebuffer(gl.FRAMEBUFFER,null);resize();wake()});
   await gl.makeXRCompatible();
   const layer=new XRWebGLLayer(session,gl),ref=await session.requestReferenceSpace('local');
