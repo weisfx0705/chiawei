@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const video=$('movie'), canvas=$('view'),gl=canvas.getContext('webgl2',{alpha:false,antialias:false});
 const pi=Math.PI,deg=pi/180;
-let yaw=0,pitch=0,context,split,bus,started=false;
+let yaw=0,pitch=0,context,bus,started=false;
 let lastFrame=-10,lastPose='',session=null;
 function error(s){$('err').textContent=s;$('err').hidden=!s}
 if(!gl){error('請使用支援 WebGL 2 的瀏覽器。');$('start').disabled=true;throw Error('WebGL 2 required')}
@@ -55,64 +55,105 @@ function resize(){
 }
 addEventListener('resize',resize);resize();
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
-let gains=[];
+const firstOrderOnly=new URLSearchParams(location.search).get('order')==='1';
+const decoders=new Map();
+let xrPose=null;
 function rotate(m){
- if(!context||gains.length!==9)return;
-
- // WebGL basis (right, up, back) to ACN harmonics (left, up, front).
- const coeff=[m[0],-m[1],m[2],-m[3],m[4],-m[5],m[6],-m[7],m[8]];
- gains.forEach((g,i)=>g.gain.setTargetAtTime(coeff[i],context.currentTime,.012))
+ for(const decoder of decoders.values())decoder.rotate(m);
 }
 
-// Two time-aligned stereo FLACs per segment preserve ACN/SN3D order across
-// browsers which might otherwise fold a multichannel media track to stereo.
+// Keep ACN 0..3 identical to the classroom master. Additional ACN 4..8
+// travel as two pairs and one mono FLAC. Play one sample-aligned buffer.
 const step=8,duration=334,lastSegment=Math.ceil(duration/step)-1;
 const cache=new Map(),pending=new Map(),sources=new Map();
-let anchor=null,waiting=false,intent=false,epoch=0,seeking=false,videoReady=false;
-async function fetchAudio(file){
- const version=/^(19|20)-/.test(file)?'06':'05';
- const response=await fetch('./media/'+file+'?mix='+version);
- if(!response.ok)throw Error('Missing segment: '+file);
- return context.decodeAudioData(await response.arrayBuffer());
+let anchor=null,waiting=false,intent=false,epoch=0,seeking=false;
+async function fetchAudio(file,ctx=context){
+ const extra=file.startsWith('soa/');
+ const version=extra?'07':/^(19|20)-/.test(file)?'06':'05';
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),file.startsWith('soa/hrir-')?4500:extra?8500:16000);
+ try{
+  const response=await fetch('./media/'+file+'?mix='+version,{signal:controller.signal});
+  if(!response.ok)throw Error('Missing segment: '+file);
+  return await ctx.decodeAudioData(await response.arrayBuffer());
+ }finally{clearTimeout(timer)}
+}
+function checkPart(part,channels,frames){
+ if(part.numberOfChannels!==channels||part.length!==frames||part.sampleRate!==48000)
+  throw Error('Incorrect AmbiX segment');
+}
+async function loadSegment(k,ctx){
+ const id=String(k).padStart(2,'0'),frames=Math.min(step,duration-k*step)*48000;
+ const base=Promise.all(['WY','ZX'].map(tag=>fetchAudio(id+'-'+tag+'.flac',ctx)));
+ const extra=decoders.has(9)?Promise.all(['45','67','8'].map(async(tag,i)=>{
+  const b=await fetchAudio('soa/'+id+'-'+tag+'.flac',ctx);
+  checkPart(b,i===2?1:2,frames);return b;
+ })).catch(()=>null):null;
+ const parts=await base;
+ for(const part of parts)checkPart(part,2,frames);
+ const high=await extra;
+ let clip;
+ try{clip=ctx.createBuffer(high?9:4,frames,48000)}
+ catch(e){
+  if(!high)throw e;
+  clip=ctx.createBuffer(4,frames,48000);
+ }
+ let ch=0;
+ for(const part of clip.numberOfChannels===9?parts.concat(high):parts)
+  for(let c=0;c<part.numberOfChannels;c++)clip.copyToChannel(part.getChannelData(c),ch++);
+ return clip;
 }
 function segment(k){
  if(cache.has(k))return Promise.resolve(cache.get(k));
  if(pending.has(k))return pending.get(k);
- const id=String(k).padStart(2,'0');
- const work=Promise.all(['WY','ZX'].map(tag=>fetchAudio(id+'-'+tag+'.flac'))).then(([wy,zx])=>{
-  const frames=Math.min(step,duration-k*step)*context.sampleRate;
-  if(wy.numberOfChannels!==2||zx.numberOfChannels!==2||wy.length!==frames||zx.length!==frames)throw Error('Incorrect AmbiX segment');
-  const clip=context.createBuffer(4,frames,context.sampleRate);
-  for(let ch=0;ch<4;ch++)clip.copyToChannel((ch<2?wy:zx).getChannelData(ch%2),ch);
-  cache.set(k,clip);return clip;
- }).finally(()=>pending.delete(k));
- pending.set(k,work);return work
+ const ctx=context;
+ const work=loadSegment(k,ctx).then(clip=>{
+  if(context===ctx&&ctx.state!=='closed')cache.set(k,clip);
+  return clip;
+ }).finally(()=>{if(pending.get(k)===work)pending.delete(k)});
+ pending.set(k,work);return work;
 }
 function here(){return Math.min(lastSegment,Math.floor(video.currentTime/step))}
 function prime(k){
- for(let i of cache.keys())if(i<k-1||i>k+2)cache.delete(i);
+ for(let i of cache.keys())if(i<k-1||i>k+1)cache.delete(i);
  if(k<lastSegment)segment(k+1).then(schedule).catch(()=>{});
 }
+function showOrder(k){
+ const clip=cache.get(k);
+ if(!clip)return;
+ const order=clip.numberOfChannels===9?'2':'1';
+ if(canvas.dataset.ambisonicOrder===order)return;
+ console.info('SEAT08 AmbiX ACN/SN3D '+clip.numberOfChannels+'ch '+clip.sampleRate+'Hz');
+ canvas.dataset.ambisonicOrder=order;
+ $('order').textContent=order==='2'?'二階':'一階';
+ $('order').title='Ambisonics · '+clip.numberOfChannels+' 聲道';
+}
 async function init(){
+ cache.clear();pending.clear();decoders.clear();block=-1;
  context=new AudioContext({sampleRate:48000,latencyHint:'interactive'});
  await context.resume();
- const [wy,zx]=await Promise.all([fetchAudio('WY.wav'),fetchAudio('ZX.wav'),segment(0)]);
- split=context.createChannelSplitter(4);const ears=context.createChannelMerger(2);
- bus=context.createGain();bus.gain.value=.92;ears.connect(bus);bus.connect(context.destination);
- // Omnitone 2.0.0, Google Inc. Apache 2.0. Four first-order FIR kernels without normalization.
- for(let i=0;i<4;++i){
-  const conv=context.createConvolver(),hr=i<2?wy:zx;
-  conv.normalize=false;const kernel=context.createBuffer(1,hr.length,hr.sampleRate);
-  kernel.copyToChannel(hr.getChannelData(i%2),0);conv.buffer=kernel;
-  if(!i)split.connect(conv,0);
-  else for(let j=1;j<=3;++j){
-   const g=context.createGain();g.gain.value=(i===j?1:0);
-   split.connect(g,j);g.connect(conv);gains.push(g);
-  }
-  conv.connect(ears,0,0);const right=context.createGain();right.gain.value=i===1?-1:1;
-  conv.connect(right);right.connect(ears,0,1)
+ bus=context.createGain();bus.gain.value=.92;
+ // Transparent below .90, smooth ceiling for rare coherent peaks after rotation.
+ const ceiling=context.createWaveShaper();
+ const curve=new Float32Array(4097);
+ for(let i=0;i<curve.length;i++){
+  const x=i/2048-1;
+  curve[i]=Math.abs(x)<=.90?x:Math.sign(x)*(.90+.09*Math.tanh((Math.abs(x)-.90)/.09));
  }
- rotate(pose(yaw,pitch));
+ ceiling.curve=curve;bus.connect(ceiling);ceiling.connect(context.destination);
+ const low=Promise.all(['WY.wav','ZX.wav'].map(file=>fetchAudio(file)));
+ const high=firstOrderOnly?null:Promise.all([0,1,2,3,4].map(i=>fetchAudio('soa/hrir-'+i+'.wav'))).catch(()=>null);
+ decoders.set(4,SeatAmbix.decoder(context,4,await low,bus));
+ const filters=await high;
+ if(filters){
+  try{
+   context.createBuffer(9,1,48000);
+   decoders.set(9,SeatAmbix.decoder(context,9,filters,bus));
+  }catch{ /* Use the complete first-order decoder on limited implementations. */ }
+ }
+ rotate(xrPose||pose(yaw,pitch));
+ await segment(0);
+ showOrder(0);
 }
 
 function stop(){
@@ -128,7 +169,7 @@ function schedule(){
   const start=anchor+i*step,now=context.currentTime;
   const offset=Math.max(0,now-start),buf=cache.get(i);
   if(offset>=buf.duration)continue;
-  const src=context.createBufferSource();src.buffer=buf;src.connect(split);
+  const src=context.createBufferSource();src.buffer=buf;src.connect(decoders.get(buf.numberOfChannels).input);
   src.onended=()=>{src.disconnect();if(sources.get(i)===src)sources.delete(i)};
   sources.set(i,src);src.start(Math.max(start,now),offset);
  }
@@ -139,7 +180,7 @@ function sync(){
  const k=here();
  if(!cache.has(k)){startAt(video.currentTime);return}
  anchor=context.currentTime-video.currentTime;
- rotate(pose(yaw,pitch));schedule();prime(k);
+ rotate(xrPose||pose(yaw,pitch));showOrder(k);schedule();prime(k);
 }
 function setBusy(b){waiting=b;$('busy').hidden=!b}
 function setPlay(b){
@@ -176,7 +217,8 @@ function jump(t){
 }
 video.onplaying=()=>{
  if(!intent){video.pause();return}
- setBusy(false);sync();wake()
+ setBusy(false);sync();wake();
+ if(session&&anchor)console.info('SEAT08 WebXR playing '+cache.get(here()).numberOfChannels+'ch')
 };
 video.onwaiting=()=>{stop();if(intent)setBusy(true)};
 video.onseeking=stop;
@@ -188,7 +230,7 @@ let block=-1;
 function maintain(){
  if(!started||!intent||video.paused||video.seeking||!anchor)return;
  const k=here();
- if(k!==block){block=k;prime(k);schedule()}
+ if(k!==block){block=k;showOrder(k);prime(k);schedule()}
  if(Math.abs(video.currentTime-(context.currentTime-anchor))>.11){sync();return}
  if(!cache.has(k)||(k<lastSegment&&video.currentTime>(k+1)*step-.12&&!cache.has(k+1))){
   const resume=video.currentTime;stop();video.pause();setBusy(true);
@@ -296,7 +338,7 @@ if(navigator.xr)navigator.xr.isSessionSupported('immersive-vr').then(ok=>$('vr')
 $('vr').onclick=async()=>{
  try{
   session=await navigator.xr.requestSession('immersive-vr');gesture.hidden=true;
-  session.addEventListener('end',()=>{session=null;gl.bindFramebuffer(gl.FRAMEBUFFER,null);resize();wake()});
+  session.addEventListener('end',()=>{session=null;xrPose=null;gl.bindFramebuffer(gl.FRAMEBUFFER,null);resize();wake()});
   await gl.makeXRCompatible();
   const layer=new XRWebGLLayer(session,gl),ref=await session.requestReferenceSpace('local');
   session.updateRenderState({baseLayer:layer});
@@ -306,7 +348,7 @@ $('vr').onclick=async()=>{
    const p=frame.getViewerPose(ref);if(!p)return;
    gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);upload();
    const rot=m=>[m[0],m[1],m[2],m[4],m[5],m[6],m[8],m[9],m[10]];
-   rotate(rot(p.transform.matrix));
+   xrPose=rot(p.transform.matrix);rotate(xrPose);
    gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);maintain();
    for(const eye of p.views){
     const v=layer.getViewport(eye),m=eye.projectionMatrix;
