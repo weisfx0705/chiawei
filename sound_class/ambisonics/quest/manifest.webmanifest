@@ -1,0 +1,16 @@
+{
+  "name": "聲音在哪裡？5.1 環繞聽覺劇場",
+  "short_name": "SEAT 08",
+  "lang": "zh-Hant",
+  "description": "戴上耳機，坐進第八排，轉頭聽見電影院裡的 5.1 環繞聲。",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#1d0e1d",
+  "background_color": "#0d0912",
+  "icons": [
+    {"src":"icon-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
+}
