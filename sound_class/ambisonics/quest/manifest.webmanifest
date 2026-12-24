@@ -1,8 +1,8 @@
 {
-  "name": "聲音在哪裡？5.1 環繞聽覺劇場",
-  "short_name": "SEAT 08",
+  "name": "聲音在哪裡？",
+  "short_name": "聲音在哪裡？",
   "lang": "zh-Hant",
-  "description": "戴上耳機，坐進第八排，轉頭聽見電影院裡的 5.1 環繞聲。",
+  "description": "戴上立體聲耳機，坐進電影院第八排。這堂課用 Ambisonics 空間音訊，帶你認識電影院裡的 5.1 聲道。",
   "id": "./",
   "start_url": "./",
   "scope": "./",
